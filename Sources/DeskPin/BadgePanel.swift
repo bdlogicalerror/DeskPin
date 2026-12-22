@@ -7,6 +7,7 @@ struct BadgePanelActions {
     let onToggleClickThrough: () -> Void
     let onHide: () -> Void
     let onDelete: () -> Void
+    let onInteract: () -> Void
 }
 
 private final class BadgeHostingView<Content: View>: NSHostingView<Content> {
@@ -46,9 +47,12 @@ private final class BadgeHostingView<Content: View>: NSHostingView<Content> {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if !isLocked, event.clickCount == 2 {
-            actions?.onEdit()
-            return
+        if !isLocked {
+            actions?.onInteract()
+            if event.clickCount == 2 {
+                actions?.onEdit()
+                return
+            }
         }
         super.mouseDown(with: event)
     }
@@ -61,6 +65,7 @@ private final class BadgeHostingView<Content: View>: NSHostingView<Content> {
 
 final class BadgePanel: NSPanel {
     let badgeID: UUID
+    private let pulseState = BadgePulseState()
     private let hostingView: BadgeHostingView<BadgePillView>
     var isSnapping: Bool = false
 
@@ -70,7 +75,9 @@ final class BadgePanel: NSPanel {
             name: badge.name,
             symbolName: badge.symbolName,
             colorHex: badge.colorHex,
-            isClickThrough: badge.isClickThrough
+            isClickThrough: badge.isClickThrough,
+            includeHaloPadding: true,
+            pulseState: pulseState
         )
         let hostingView = BadgeHostingView(rootView: rootView)
         hostingView.actions = actions
@@ -102,6 +109,10 @@ final class BadgePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
+    func triggerPulse() {
+        pulseState.trigger()
+    }
+
     func update(with badge: BadgeItem, actions: BadgePanelActions) {
         let oldSize = frame.size
         let oldTopLeft = NSPoint(x: frame.minX, y: frame.maxY)
@@ -112,7 +123,9 @@ final class BadgePanel: NSPanel {
             name: badge.name,
             symbolName: badge.symbolName,
             colorHex: badge.colorHex,
-            isClickThrough: badge.isClickThrough
+            isClickThrough: badge.isClickThrough,
+            includeHaloPadding: true,
+            pulseState: pulseState
         )
 
         hostingView.layoutSubtreeIfNeeded()

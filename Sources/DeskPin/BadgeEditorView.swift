@@ -60,7 +60,8 @@ struct BadgeEditorView: View {
                     name: trimmedName.isEmpty ? "Desktop" : trimmedName,
                     symbolName: symbolName,
                     colorHex: colorHex,
-                    isClickThrough: isClickThrough
+                    isClickThrough: isClickThrough,
+                    includeHaloPadding: false
                 )
                 .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
                 Spacer()

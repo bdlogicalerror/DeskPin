@@ -7,6 +7,8 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
     private let onEditRequested: (UUID) -> Void
     private var panels: [UUID: BadgePanel] = [:]
     private var moveWorkItems: [UUID: DispatchWorkItem] = [:]
+    private nonisolated(unsafe) var spaceObserver: NSObjectProtocol?
+    private var spacePulseWorkItem: DispatchWorkItem?
     private var isSyncing = false
 
     init(store: BadgeStore, onEditRequested: @escaping (UUID) -> Void) {
@@ -16,6 +18,22 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
 
         self.store.onChange = { [weak self] _ in
             self?.syncAll()
+        }
+
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.scheduleActiveSpacePulse()
+            }
+        }
+    }
+
+    deinit {
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
         }
     }
 
@@ -41,6 +59,7 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
         var newPositions: [(UUID, BadgePosition)] = []
+        var createdPanels: [BadgePanel] = []
 
         for (index, badge) in badges.enumerated() where badge.isVisible {
             let actions = makeActions(for: badge.id)
@@ -56,13 +75,16 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
                     origin = BadgePlacement.clampedOrigin(
                         CGPoint(x: saved.x, y: saved.y),
                         badgeSize: size,
-                        within: visibleFrames
+                        within: visibleFrames,
+                        margin: 0
                     )
                 } else {
                     origin = BadgePlacement.defaultOrigin(
                         badgeSize: size,
                         in: defaultFrame,
-                        existingCount: index
+                        existingCount: index,
+                        margin: max(20 - BadgePillView.haloPadding, 0),
+                        verticalStep: 56
                     )
                     newPositions.append((badge.id, BadgePosition(x: Double(origin.x), y: Double(origin.y))))
                 }
@@ -73,11 +95,20 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
                 panels[badge.id] = panel
                 panel.orderFrontRegardless()
                 panel.invalidateShadow()
+                createdPanels.append(panel)
             }
         }
 
         for (id, position) in newPositions {
             store.setPosition(id: id, position: position)
+        }
+
+        if !createdPanels.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                for panel in createdPanels {
+                    panel.triggerPulse()
+                }
+            }
         }
     }
 
@@ -124,6 +155,18 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
+    private func scheduleActiveSpacePulse() {
+        spacePulseWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            for panel in self.panels.values where panel.isVisible && panel.isOnActiveSpace {
+                panel.triggerPulse()
+            }
+        }
+        spacePulseWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+    }
+
     private func finalizePosition(for panel: BadgePanel) {
         let screens = NSScreen.screens
         let visibleFrames = screens.map(\.visibleFrame)
@@ -133,7 +176,8 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
         var finalOrigin = BadgePlacement.clampedOrigin(
             currentOrigin,
             badgeSize: size,
-            within: visibleFrames
+            within: visibleFrames,
+            margin: 0
         )
 
         let center = CGPoint(x: finalOrigin.x + size.width / 2, y: finalOrigin.y + size.height / 2)
@@ -141,7 +185,9 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             finalOrigin = BadgePlacement.snappedOrigin(
                 finalOrigin,
                 badgeSize: size,
-                in: screenFrame
+                in: screenFrame,
+                threshold: 14,
+                margin: max(12 - BadgePillView.haloPadding, 0)
             )
         }
 
@@ -172,6 +218,9 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             },
             onDelete: { [weak self] in
                 self?.store.delete(id: id)
+            },
+            onInteract: { [weak self] in
+                self?.panels[id]?.triggerPulse()
             }
         )
     }
