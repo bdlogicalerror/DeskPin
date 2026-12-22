@@ -5,8 +5,10 @@ import DeskPinCore
 final class BadgeWindowManager: NSObject, NSWindowDelegate {
     private let store: BadgeStore
     private let onEditRequested: (UUID) -> Void
+    private let spaceManager = SpaceManager.shared
     private var panels: [UUID: BadgePanel] = [:]
     private var moveWorkItems: [UUID: DispatchWorkItem] = [:]
+    private var lastActiveSpaceIDs: Set<UInt64> = []
     private nonisolated(unsafe) var spaceObserver: NSObjectProtocol?
     private var spacePulseWorkItem: DispatchWorkItem?
     private var isSyncing = false
@@ -15,6 +17,8 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
         self.store = store
         self.onEditRequested = onEditRequested
         super.init()
+
+        self.lastActiveSpaceIDs = spaceManager.activeSpaceIDs()
 
         self.store.onChange = { [weak self] _ in
             self?.syncAll()
@@ -59,7 +63,8 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
         var newPositions: [(UUID, BadgePosition)] = []
-        var createdPanels: [BadgePanel] = []
+        var newSpaces: [(UUID, SpaceDescriptor)] = []
+        var panelsToPulse: [BadgePanel] = []
 
         for (index, badge) in badges.enumerated() where badge.isVisible {
             let actions = makeActions(for: badge.id)
@@ -95,17 +100,48 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
                 panels[badge.id] = panel
                 panel.orderFrontRegardless()
                 panel.invalidateShadow()
-                createdPanels.append(panel)
+
+                var pulseNow = true
+                if let targetSpace = spaceManager.resolveSpace(
+                    uuid: badge.spaceUUID,
+                    displayUUID: badge.displayUUID,
+                    desktopNumber: badge.desktopNumber
+                ) {
+                    if !targetSpace.isCurrentOnDisplay {
+                        spaceManager.moveWindow(panel, toSpaceID: targetSpace.id)
+                        pulseNow = false
+                    }
+                    if badge.spaceUUID != targetSpace.uuid || badge.desktopNumber != targetSpace.desktopNumber {
+                        newSpaces.append((badge.id, targetSpace))
+                    }
+                } else if badge.spaceUUID == nil {
+                    let targetScreen = screenContaining(origin: origin, size: size) ?? NSScreen.main
+                    if let current = spaceManager.currentSpace(for: targetScreen) {
+                        newSpaces.append((badge.id, current))
+                    }
+                }
+
+                if pulseNow {
+                    panelsToPulse.append(panel)
+                }
             }
         }
 
         for (id, position) in newPositions {
             store.setPosition(id: id, position: position)
         }
+        for (id, space) in newSpaces {
+            store.setSpace(
+                id: id,
+                spaceUUID: space.uuid,
+                displayUUID: space.displayUUID,
+                desktopNumber: space.desktopNumber
+            )
+        }
 
-        if !createdPanels.isEmpty {
+        if !panelsToPulse.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                for panel in createdPanels {
+                for panel in panelsToPulse {
                     panel.triggerPulse()
                 }
             }
@@ -113,6 +149,7 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
     }
 
     func placeOnCurrentSpace(id: UUID) {
+        let targetSpace = spaceManager.currentSpace(for: NSScreen.main)
         if let existing = panels[id] {
             moveWorkItems[id]?.cancel()
             moveWorkItems[id] = nil
@@ -122,11 +159,20 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             panels[id] = nil
         }
 
+        if let targetSpace {
+            store.setSpace(
+                id: id,
+                spaceUUID: targetSpace.uuid,
+                displayUUID: targetSpace.displayUUID,
+                desktopNumber: targetSpace.desktopNumber
+            )
+        }
         store.setVisibility(id: id, isVisible: true)
         syncAll()
     }
 
     func restoreAllOnCurrentSpace() {
+        let targetSpace = spaceManager.currentSpace(for: NSScreen.main)
         for (id, panel) in panels {
             moveWorkItems[id]?.cancel()
             moveWorkItems[id] = nil
@@ -134,6 +180,16 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             panel.orderOut(nil)
             panel.close()
             panels[id] = nil
+        }
+        if let targetSpace {
+            for badge in store.badges {
+                store.setSpace(
+                    id: badge.id,
+                    spaceUUID: targetSpace.uuid,
+                    displayUUID: targetSpace.displayUUID,
+                    desktopNumber: targetSpace.desktopNumber
+                )
+            }
         }
         store.setAllVisible()
         syncAll()
@@ -159,8 +215,19 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
         spacePulseWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            for panel in self.panels.values where panel.isVisible && panel.isOnActiveSpace {
-                panel.triggerPulse()
+            let currentActive = self.spaceManager.activeSpaceIDs()
+            let newlyActive = currentActive.subtracting(self.lastActiveSpaceIDs)
+            self.lastActiveSpaceIDs = currentActive
+
+            for panel in self.panels.values where panel.isVisible {
+                if !newlyActive.isEmpty {
+                    let windowSpaces = self.spaceManager.spaceIDs(for: panel)
+                    if !windowSpaces.isDisjoint(with: newlyActive) {
+                        panel.triggerPulse()
+                    }
+                } else if panel.isOnActiveSpace {
+                    panel.triggerPulse()
+                }
             }
         }
         spacePulseWorkItem = work
@@ -201,6 +268,21 @@ final class BadgeWindowManager: NSObject, NSWindowDelegate {
             id: panel.badgeID,
             position: BadgePosition(x: Double(finalOrigin.x), y: Double(finalOrigin.y))
         )
+
+        if let screen = screenContaining(origin: finalOrigin, size: size),
+           let currentSpace = spaceManager.currentSpace(for: screen) {
+            store.setSpace(
+                id: panel.badgeID,
+                spaceUUID: currentSpace.uuid,
+                displayUUID: currentSpace.displayUUID,
+                desktopNumber: currentSpace.desktopNumber
+            )
+        }
+    }
+
+    private func screenContaining(origin: CGPoint, size: CGSize) -> NSScreen? {
+        let center = CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
+        return NSScreen.screens.first(where: { $0.frame.contains(center) })
     }
 
     private func makeActions(for id: UUID) -> BadgePanelActions {

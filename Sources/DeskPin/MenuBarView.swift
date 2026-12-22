@@ -32,11 +32,15 @@ struct MenuBarView: View {
                     initialBadge: nil,
                     onCancel: { router.route = .list },
                     onSave: { name, symbolName, colorHex, isClickThrough in
+                        let currentSpace = SpaceManager.shared.currentSpace(for: NSScreen.main)
                         store.add(
                             name: name,
                             symbolName: symbolName,
                             colorHex: colorHex,
-                            isClickThrough: isClickThrough
+                            isClickThrough: isClickThrough,
+                            spaceUUID: currentSpace?.uuid,
+                            displayUUID: currentSpace?.displayUUID,
+                            desktopNumber: currentSpace?.desktopNumber
                         )
                         router.route = .list
                     }
@@ -183,8 +187,11 @@ struct MenuBarView: View {
                 Text(badge.name)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                if !badge.isVisible || badge.isClickThrough {
+                if badge.desktopNumber != nil || !badge.isVisible || badge.isClickThrough {
                     HStack(spacing: 6) {
+                        if let desktopNumber = badge.desktopNumber {
+                            Text("Desktop \(desktopNumber)")
+                        }
                         if !badge.isVisible {
                             Text("Hidden")
                         }

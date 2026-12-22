@@ -79,6 +79,16 @@ final class BadgeStoreTests: XCTestCase {
         store.setPosition(id: badge.id, position: BadgePosition(x: 42, y: 88))
         XCTAssertEqual(store.badges.first?.position, BadgePosition(x: 42, y: 88))
 
+        store.setSpace(
+            id: badge.id,
+            spaceUUID: "SPACE-UUID-2",
+            displayUUID: "DISPLAY-UUID-1",
+            desktopNumber: 2
+        )
+        XCTAssertEqual(store.badges.first?.spaceUUID, "SPACE-UUID-2")
+        XCTAssertEqual(store.badges.first?.displayUUID, "DISPLAY-UUID-1")
+        XCTAssertEqual(store.badges.first?.desktopNumber, 2)
+
         store.setVisibility(id: badge.id, isVisible: false)
         XCTAssertEqual(store.badges.first?.isVisible, false)
 
@@ -90,7 +100,7 @@ final class BadgeStoreTests: XCTestCase {
 
         store.delete(id: badge.id)
         XCTAssertTrue(store.badges.isEmpty)
-        XCTAssertEqual(changeCount, 5)
+        XCTAssertEqual(changeCount, 6)
     }
 
     func testCorruptedJSONRecoversGracefully() {

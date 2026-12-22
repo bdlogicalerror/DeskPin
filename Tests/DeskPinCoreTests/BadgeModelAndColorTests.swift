@@ -11,12 +11,36 @@ final class BadgeModelAndColorTests: XCTestCase {
             colorHex: "#6366F1",
             position: BadgePosition(x: 120.5, y: 640.0),
             isVisible: false,
-            isClickThrough: true
+            isClickThrough: true,
+            spaceUUID: "03B4EB92-A950-47EE-8F90-290176C147F9",
+            displayUUID: "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+            desktopNumber: 2
         )
 
         let data = try JSONEncoder().encode(item)
         let decoded = try JSONDecoder().decode(BadgeItem.self, from: data)
         XCTAssertEqual(decoded, item)
+    }
+
+    func testBadgeItemDecodesLegacyPayloadWithoutSpaceMetadata() throws {
+        let id = UUID()
+        let legacyJSON = """
+        {
+            "id": "\(id.uuidString)",
+            "name": "Legacy",
+            "symbolName": "star.fill",
+            "colorHex": "#3B82F6",
+            "isVisible": true,
+            "isClickThrough": false
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(BadgeItem.self, from: legacyJSON)
+        XCTAssertEqual(decoded.id, id)
+        XCTAssertEqual(decoded.name, "Legacy")
+        XCTAssertNil(decoded.spaceUUID)
+        XCTAssertNil(decoded.displayUUID)
+        XCTAssertNil(decoded.desktopNumber)
     }
 
     func testBadgeItemDefaults() {

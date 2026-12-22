@@ -38,4 +38,4 @@ To keep DeskPin permanently, drag `build/DeskPin.app` into `/Applications`.
 
 ## Note on macOS Spaces
 
-DeskPin intentionally uses public macOS APIs only (no private SkyLight/CGS APIs). A badge created on a desktop stays pinned to that desktop while running. After quitting the app or restarting macOS, saved badges are restored automatically on the active desktop, and you can move any badge to whichever desktop you are viewing in one click from the menu bar popover.
+DeskPin dynamically uses macOS's `SkyLight` Space APIs (`dlopen`/`dlsym`) to record each badge's Space UUID and display, automatically placing badges back onto their original desktops after restarts or reboots—and shows which desktop each badge is pinned to (`Desktop 1`, `Desktop 2`, etc.) in the menu bar popover. Because those symbols are undocumented, DeskPin loads them defensively at runtime and falls back cleanly to standard AppKit Space behavior if a future macOS release removes them. You can also move any badge onto the active desktop anytime with one click (`↓`).

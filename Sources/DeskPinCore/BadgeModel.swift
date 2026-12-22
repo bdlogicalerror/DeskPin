@@ -18,6 +18,9 @@ public struct BadgeItem: Identifiable, Codable, Equatable, Sendable {
     public var position: BadgePosition?
     public var isVisible: Bool
     public var isClickThrough: Bool
+    public var spaceUUID: String?
+    public var displayUUID: String?
+    public var desktopNumber: Int?
 
     public init(
         id: UUID = UUID(),
@@ -26,7 +29,10 @@ public struct BadgeItem: Identifiable, Codable, Equatable, Sendable {
         colorHex: String,
         position: BadgePosition? = nil,
         isVisible: Bool = true,
-        isClickThrough: Bool = false
+        isClickThrough: Bool = false,
+        spaceUUID: String? = nil,
+        displayUUID: String? = nil,
+        desktopNumber: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -35,6 +41,9 @@ public struct BadgeItem: Identifiable, Codable, Equatable, Sendable {
         self.position = position
         self.isVisible = isVisible
         self.isClickThrough = isClickThrough
+        self.spaceUUID = spaceUUID
+        self.displayUUID = displayUUID
+        self.desktopNumber = desktopNumber
     }
 }
 

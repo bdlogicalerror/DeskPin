@@ -23,7 +23,10 @@ public final class BadgeStore: ObservableObject {
         name: String,
         symbolName: String,
         colorHex: String,
-        isClickThrough: Bool = false
+        isClickThrough: Bool = false,
+        spaceUUID: String? = nil,
+        displayUUID: String? = nil,
+        desktopNumber: Int? = nil
     ) -> BadgeItem? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
@@ -36,7 +39,10 @@ public final class BadgeStore: ObservableObject {
             colorHex: HexColor.normalizedHex(colorHex),
             position: nil,
             isVisible: true,
-            isClickThrough: isClickThrough
+            isClickThrough: isClickThrough,
+            spaceUUID: spaceUUID,
+            displayUUID: displayUUID,
+            desktopNumber: desktopNumber
         )
         badges.append(item)
         persistAndNotify()
@@ -91,13 +97,31 @@ public final class BadgeStore: ObservableObject {
     }
 
     public func setPosition(id: UUID, position: BadgePosition) {
-        guard let index = badges.firstIndex(where: { $0.id == id }) else {
-            return
-        }
-        if badges[index].position == position {
+        guard let index = badges.firstIndex(where: { $0.id == id }),
+              badges[index].position != position else {
             return
         }
         badges[index].position = position
+        persistAndNotify()
+    }
+
+    public func setSpace(
+        id: UUID,
+        spaceUUID: String?,
+        displayUUID: String?,
+        desktopNumber: Int?
+    ) {
+        guard let index = badges.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        if badges[index].spaceUUID == spaceUUID,
+           badges[index].displayUUID == displayUUID,
+           badges[index].desktopNumber == desktopNumber {
+            return
+        }
+        badges[index].spaceUUID = spaceUUID
+        badges[index].displayUUID = displayUUID
+        badges[index].desktopNumber = desktopNumber
         persistAndNotify()
     }
 
